@@ -13,6 +13,9 @@
     /* React */
     "jsx": "react-jsx",
 
+    /* Types */
+    "types": ["vitest/globals"],
+
     /* Strict */
     "strict": true,
     "noUnusedLocals": true,
@@ -21,3 +24,4 @@
   },
   "include": ["src"]
 }
+

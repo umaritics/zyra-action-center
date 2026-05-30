@@ -78,3 +78,44 @@ PATCH /api/tasks/:taskId/status
 **Observability:** Every incoming request is assigned a unique UUID via the `requestIdMiddleware`. This ID is attached to `req.requestId` and included in all error JSON responses (`requestId` field) as well as every console log line. This makes it straightforward to trace a specific error across server logs without exposing internal stack traces to clients.
 
 **Redis cache-aside:** The `GET /api/students/:id/action-center` endpoint checks Redis before hitting the in-memory store. A cache hit returns the JSON response instantly. On a `PATCH /api/tasks/:taskId/status`, the relevant cache key (`student:action_center:<studentId>`) is deleted to ensure the next `GET` returns fresh data. If Redis is unavailable at startup, `cacheGet` returns `null` (treated as a cache miss) and `cacheSet`/`cacheDel` are silent no-ops — the app operates at full functionality with no errors or configuration required from reviewers.
+
+---
+
+## Task 2 — Production Quality & Testing
+
+### Running Tests
+
+**Backend tests (Vitest + Supertest):**
+```bash
+cd backend && npm test
+```
+
+**Frontend tests (Vitest + React Testing Library):**
+```bash
+cd frontend && npm test
+```
+
+### Performance Decisions & Tradeoffs
+
+#### Redis Cache-Aside (Backend)
+The `GET /api/students/:id/action-center` endpoint uses a cache-aside strategy with Redis. On a cache hit, the response is served in sub-millisecond time from memory rather than recomputing the aggregation. On a `PATCH /tasks/:taskId/status`, the student's cache key is invalidated — this ensures counselors always see fresh data after a task update.
+
+**Tradeoff:** Cache invalidation introduces a brief window where two requests — one just before and one just after a PATCH — could return different data. For this use case (a single counselor per student), this is acceptable. In a multi-counselor environment, the TTL (1 hour) would need to be reduced or a pub/sub invalidation mechanism added.
+
+**Graceful degradation:** If Redis is unavailable, `cacheGet` returns `null` (always a cache miss) and `cacheSet`/`cacheDel` are silent no-ops. The app functions identically without Redis — reviewers do not need to run Redis to evaluate the submission.
+
+#### Optimistic Updates (Frontend)
+Task status updates use React Query's `onMutate` to update the UI before the server responds. If the mutation fails, the previous state is restored via the `context` rollback. This gives a fast, responsive UX while keeping the server as the source of truth.
+
+**Tradeoff:** Optimistic updates can show a briefly incorrect state if the server rejects the mutation (e.g., network timeout). The rollback handles this correctly, but there is a flash of incorrect state between optimistic update and rollback. For a counselor tool, this is an acceptable tradeoff for the UX benefit.
+
+#### Structured Logging (Winston)
+Winston outputs human-readable logs in development and JSON in production. The JSON format is designed for ingestion by GCP Cloud Logging or Datadog — `requestId` is a first-class field enabling filtering all log lines for a specific request.
+
+**Tradeoff:** Winston adds ~200KB to the node_modules bundle compared to plain `console.log`. For a backend service this is negligible; the structured log format saves significant debugging time in production.
+
+#### Test Architecture
+Backend integration tests use Supertest against the real Express `app` (not a mock). This tests the full middleware stack — request ID attachment, error handling, route matching — in a realistic way. The `resetStore()` function prevents test pollution between mutating tests.
+
+Frontend tests focus on pure UI components (badges, selects) and the Zustand store. The `QueryClient`-dependent components (Dashboard, TaskList) are not tested here as they would require extensive mocking of the React Query infrastructure — a tradeoff accepted to keep tests fast and focused.
+

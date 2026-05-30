@@ -13,3 +13,7 @@ export const updateTask = (taskId: string, status: Task['status']): Task | null 
   taskStore[index] = { ...taskStore[index], status, updatedAt: new Date().toISOString() };
   return taskStore[index];
 };
+
+export const resetStore = () => {
+  taskStore = [...initialTasks];
+};
