@@ -1,0 +1,5 @@
+{
+  "name": "zyra-action-center",
+  "private": true,
+  "workspaces": ["backend", "frontend"]
+}
